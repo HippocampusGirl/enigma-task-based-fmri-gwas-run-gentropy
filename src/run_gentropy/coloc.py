@@ -45,8 +45,28 @@ def main() -> None:
         session, combined_credible_sets_path.as_posix()
     )
 
-    colocalisation = ColocPIPECaviar.colocalise(credible_sets.find_overlaps())
-    colocalisation.df.write.mode("overwrite").parquet(colocalisation_path.as_posix())
+    chromosomes = (
+        credible_sets.df.select("chromosome")
+        .distinct()
+        .toPandas()["chromosome"]
+        .to_list()
+    )
+
+    save_mode = "overwrite"
+    for chromosome in chromosomes:
+        chromosome_credible_sets = credible_sets.filter(
+            f.col("chromosome") == chromosome
+        )
+        colocalisation = ColocPIPECaviar.colocalise(
+            chromosome_credible_sets.find_overlaps()
+        )
+
+        colocalisation.df.coalesce(32).write.mode(save_mode).parquet(
+            colocalisation_path.as_posix()
+        )
+        save_mode = "append"
+
+        session.spark.catalog.clearCache()
 
 
 if __name__ == "__main__":
