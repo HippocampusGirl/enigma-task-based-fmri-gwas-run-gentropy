@@ -1,3 +1,4 @@
+import gc
 from pathlib import Path
 
 import pyspark.sql.functions as f
@@ -6,6 +7,7 @@ from gentropy.dataset.study_locus import StudyLocus
 from gentropy.method.colocalisation.coloc_pip_ecaviar import ColocPIPECaviar
 
 session = Session(extended_spark_conf={"spark.driver.memory": "12g"})
+jvm = session.spark.sparkContext._jvm
 
 credible_sets_path = Path("credible-sets")
 combined_credible_sets_path = Path("combined-credible-sets")
@@ -54,19 +56,15 @@ def main() -> None:
 
     save_mode = "overwrite"
     for chromosome in chromosomes:
-        chromosome_credible_sets = credible_sets.filter(
-            f.col("chromosome") == chromosome
-        )
-        colocalisation = ColocPIPECaviar.colocalise(
-            chromosome_credible_sets.find_overlaps()
-        )
-
-        colocalisation.df.coalesce(32).write.mode(save_mode).parquet(
-            colocalisation_path.as_posix()
-        )
+        ColocPIPECaviar.colocalise(
+            credible_sets.filter(f.col("chromosome") == chromosome).find_overlaps()
+        ).df.coalesce(32).write.mode(save_mode).parquet(colocalisation_path.as_posix())
         save_mode = "append"
 
         session.spark.catalog.clearCache()
+        gc.collect()
+        if jvm is not None:
+            jvm.System.gc()  # pyright: ignore[reportOptionalCall, reportCallIssue, reportAttributeAccessIssue]
 
 
 if __name__ == "__main__":
